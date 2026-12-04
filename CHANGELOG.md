@@ -2,6 +2,10 @@
 
 **English** · [Русский](CHANGELOG.ru.md)
 
+## 5.49.2
+- Diagnostics: ping is not assumed to live in /bin/ping any more - on Entware it can be a package in /opt/bin ("not found" at the first press). The binary is looked up on PATH like traceroute, and a failed lookup gets its own System check ("ping (Diagnostics)", optional) with the install command.
+- Style: the same for single-line inputs - the global rule now carries 12px of horizontal padding, which only shows on inputs no class or id styles itself (the Ping / Traceroute target field was the one). The vertical padding stays zeroed by the fixed-height rule, and every input with its own padding keeps it.
+
 ## 5.49.1
 - Fixed 5.49.0: the DPI check died on the page for any run with an IP in it. The new target-matching helper called ctype_digit(), which is not part of the PHP core but the separate Entware package php-mod-ctype - not installed on the router. The fatal sat in getDpi, so the run was created, executed and saved, and the page silently swallowed the error and showed nothing. The check is done with a plain regex now; no ctype calls are left anywhere.
 - Diagnostics: Ping and Traceroute go as JSON POST (the pattern of Test Route: they run root commands and hold a php-fpm worker for seconds). The traceroute-presence probe became getDiagTools, a GET by the get- prefix rule. Both probes now also go through the same slot limiter as the other tests, so a few parallel clicks cannot starve the panel's workers.

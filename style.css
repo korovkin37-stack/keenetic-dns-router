@@ -1916,6 +1916,9 @@ input[type="text"], input[type="number"], input[type="password"], input[type="se
     font-family: inherit;
     background: var(--inset); border: 1px solid var(--border-strong); border-radius: 10px;
     color: var(--text);
+    /* horizontal only: the later padding-top/bottom: 0 rule keeps the fixed height intact,
+       and class/id rules override this whole line where they style padding themselves */
+    padding: 0 12px;
 }
 input[type="text"]:focus, input[type="number"]:focus, input[type="password"]:focus, select:focus, textarea:focus {
     outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgb(var(--accent-rgb) / 0.18);

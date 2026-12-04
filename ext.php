@@ -3830,11 +3830,14 @@ function diagIface($in) {
 }
 
 function doDiagPing($in) {
+    // busybox keeps ping in /bin, the Entware package puts it in /opt/bin: never assume the path
+    $ping = trim((string)shell_exec('PATH=/opt/sbin:/opt/bin:/sbin:/usr/sbin:/bin:/usr/bin command -v ping 2>/dev/null'));
+    if ($ping === '') fail('ping is not installed');
     [$ip, $name] = diagTarget($in);
     $dev = diagIface($in);
     $count = min(max((int)($in['count'] ?? 4), 1), 10);
     // -I accepts an interface name: the packets leave through it (fwmark ping cannot do)
-    $argv = ['/bin/ping', '-c', (string)$count, '-W', '2'];
+    $argv = [$ping, '-c', (string)$count, '-W', '2'];
     if ($dev !== '') { $argv[] = '-I'; $argv[] = $dev; }
     $argv[] = $ip;
     $raw = execPipelineAsRoot(implode(' ', array_map('escapeshellarg', $argv)));

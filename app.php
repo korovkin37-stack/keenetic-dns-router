@@ -1,5 +1,5 @@
 <?php
-const APP_VERSION = '5.49.1';
+const APP_VERSION = '5.49.2';
 // Repacked build of 5.47.0: a small edit in every file so git lists the update.
 const COOKIE_NAME = 'krdns_auth';
 
@@ -1901,6 +1901,12 @@ function systemChecks() {
         $add('bird_hook', 'BGP routing hook', $hookOk, 'optional',
             $hookOk ? 'bird starts with the tunnel; marked traffic falls through to the BGP table.' : 'Not set up: Tools, section BGP, "BGP routing hook".');
     }
+
+    $ping = trim((string)shell_exec('PATH=/opt/sbin:/opt/bin:/sbin:/usr/sbin:/bin:/usr/bin command -v ping 2>/dev/null'));
+    $add('ping', 'ping (Diagnostics)', $ping !== '', 'optional',
+        $ping !== '' ? 'Reachability and latency: the Ping button of the Diagnostics tab.'
+                     : 'Not installed: the Diagnostics tab can traceroute but cannot ping.',
+        $ping !== '' ? [] : ['opkg update && opkg install iputils-ping  # or the ping applet of busybox'], null);
 
     $trace = traceroutePath();
     $add('traceroute', 'traceroute (Diagnostics)', $trace !== '', 'optional',
