@@ -3120,6 +3120,9 @@ body.job-running .hook-row .hook-switch, body.job-running .src-row button {
 .dpi-label { font-size: 12.5px; color: var(--muted); display: inline-flex; align-items: center; gap: 6px; }
 .dpi-line { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; min-width: 0; }
 .dpi-line select { height: 36px; max-width: 280px; }
+.diag-net-line input { flex: 1 1 220px; min-width: 0; height: 36px; }
+.diag-net-out { margin: 8px 0 0; padding: 10px 12px; background: var(--surface-1); border: 1px solid var(--border); border-radius: var(--radius); font-family: var(--font-mono); font-size: 12px; line-height: 1.5; white-space: pre; overflow-x: auto; max-height: 340px; overflow-y: auto; }
+.diag-trace-missing { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
 .dpi-tg { display: inline-flex; align-items: center; gap: 7px; padding: 5px 11px; border: 1px solid var(--border); border-radius: 999px; font-size: 13px; background: var(--surface-2); cursor: pointer; }
 .dpi-tg input { accent-color: var(--accent); margin: 0; }
 .dpi-tg.off { color: var(--muted); }

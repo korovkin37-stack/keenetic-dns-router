@@ -3802,6 +3802,74 @@ function doTestRouteCurl($in) {
     ];
 }
 
+// ---- ping / traceroute through an interface
+
+function tracerouteInstall() {
+    $out = execPipelineAsRoot('opkg update >/dev/null 2>&1; opkg install traceroute 2>&1');
+    if (traceroutePath() === '') return ['success' => false, 'error' => 'opkg could not install traceroute: ' . trim(substr($out, -400))];
+    return ['success' => true];
+}
+
+// A target the tools accept: an IP as is, a name through the panel's resolver. Returns [ip, name].
+function diagTarget($in) {
+    $target = trim((string)($in['target'] ?? ''));
+    if ($target === '') fail('Enter an IP or a domain');
+    if (preg_match('~^[a-z0-9.-]+\.[a-z]{2,}$~i', $target)) {
+        $ip = resolveA($target, '');
+        if (!$ip) fail('The name does not resolve: ' . $target);
+        return [$ip, $target];
+    }
+    if (!isValidIPv4($target)) fail('Not an IPv4 address or a domain: ' . $target);
+    return [$target, $target];
+}
+
+function diagIface($in) {
+    $dev = trim((string)($in['dev'] ?? ''));
+    if ($dev !== '' && !isValidInterface($dev)) fail('Invalid interface name');
+    return $dev;
+}
+
+function doDiagPing($in) {
+    [$ip, $name] = diagTarget($in);
+    $dev = diagIface($in);
+    $count = min(max((int)($in['count'] ?? 4), 1), 10);
+    // -I accepts an interface name: the packets leave through it (fwmark ping cannot do)
+    $argv = ['/bin/ping', '-c', (string)$count, '-W', '2'];
+    if ($dev !== '') { $argv[] = '-I'; $argv[] = $dev; }
+    $argv[] = $ip;
+    $raw = execPipelineAsRoot(implode(' ', array_map('escapeshellarg', $argv)));
+    $times = $lost = 0;
+    $total = 0;
+    foreach (preg_split('/\r?\n/', (string)$raw) as $line) {
+        if (preg_match('/time[=<]\s*([\d.]+)\s*ms/', $line, $m)) { $times++; $total += (float)$m[1]; }
+        if (preg_match('/(\d+) packets transmitted,\s*(\d+) (packets )?received/', $line, $m)) {
+            $total = (int)$m[1];
+            $lost = $total - (int)$m[2];
+        }
+    }
+    return ['success' => true, 'ip' => $ip, 'name' => $name, 'dev' => $dev,
+        'sent' => $total, 'received' => max($times, $total - $lost), 'loss' => $total ? round($lost * 100 / $total) : 100,
+        'avg' => $times ? round($total / $times, 1) : null, 'raw' => trim((string)$raw)];
+}
+
+function doDiagTrace($in) {
+    $trace = traceroutePath();
+    if ($trace === '') fail('traceroute is not installed', 404);
+    [$ip, $name] = diagTarget($in);
+    $dev = diagIface($in);
+    $hops = min(max((int)($in['hops'] ?? 20), 1), 30);
+    // -n: no reverse DNS, one probe per hop - fast and the route is what matters here
+    $argv = [$trace, '-n', '-q', '1', '-w', '2', '-m', (string)$hops];
+    if ($dev !== '') { $argv[] = '-i'; $argv[] = $dev; }
+    $argv[] = $ip;
+    $raw = execPipelineAsRoot(implode(' ', array_map('escapeshellarg', $argv)));
+    $hopLines = [];
+    foreach (preg_split('/\r?\n/', (string)$raw) as $line) {
+        if (preg_match('/^\s*(\d+)\s+(\S+)/', $line, $m)) $hopLines[] = ltrim($line);
+    }
+    return ['success' => true, 'ip' => $ip, 'name' => $name, 'dev' => $dev, 'hops' => count($hopLines), 'raw' => trim((string)$raw)];
+}
+
 // ---- the lists the check uses: the built-in ones above, or the user's own edit kept in settings
 
 const DPI_LISTS = ['domains', 'dns', 'dns_control', 'tcp', 'sni', 'tg'];
@@ -3983,16 +4051,28 @@ function doGetDpi(SQLite3 $db, $in) {
     return ['state' => $state, 'runs' => $runs, 'run' => $run, 'openssl' => extension_loaded('openssl'), 'curl' => listsCurl() !== '', 'my_targets' => count(dpiMyTargets($db)), 'base_count' => count(dpiParseList('domains', dpiListText($db, 'domains')))];
 }
 
-// Hostnames of the enabled targets: IPs and networks are not domains to check
+// Hostnames and single IPs of the enabled targets; networks (CIDR) are not something to check
 function dpiMyTargets(SQLite3 $db) {
     $out = [];
     foreach (rows($db, 'SELECT DISTINCT domain FROM domains WHERE enabled = 1 ORDER BY domain') as $row) {
         $name = strtolower($row['domain']);
+        if (isValidIPv4($name)) { $out[] = $name; continue; }
         if (preg_match('/^[0-9.\/]+$/', $name)) continue;
         if (!preg_match('/^[a-z0-9.-]+\.[a-z]{2,}$/', $name)) continue;
         $out[] = $name;
     }
     return $out;
+}
+
+// An IP checked as a target: the same IP or a target network (a.b.c.d/len) that covers it
+function dpiEntryCoversIp($entry, $ip) {
+    if (!isValidIPv4($ip)) return false;
+    if ($entry === $ip) return true;
+    [$net, $len] = array_pad(explode('/', $entry, 2), 2, '32');
+    if (!isValidIPv4($net) || !ctype_digit((string)$len) || (int)$len > 32) return false;
+    $size = pow(2, 32 - (int)$len);
+    $start = ipToFloat($net) - fmod(ipToFloat($net), $size);
+    return ipToFloat($ip) >= $start && ipToFloat($ip) < $start + $size;
 }
 
 // For each checked domain: what already routes it, a target or a list (by name, by the list's domains or by its networks)
@@ -4004,7 +4084,9 @@ function dpiTargetMap(SQLite3 $db, array $rows) {
         $domain = $row['domain'];
         $map[$domain] = null;
         foreach ($targets as $t) {
-            if (dpiNameCovers(strtolower($t['domain']), $domain)) {
+            $entry = strtolower($t['domain']);
+            // a bare IP matches its target or any target network that covers it
+            if (dpiNameCovers($entry, $domain) || dpiEntryCoversIp($entry, $domain)) {
                 $map[$domain] = ['policy' => $t['name'], 'via' => 'target', 'what' => $t['domain']];
                 break;
             }
@@ -4072,6 +4154,8 @@ function doStartDpi(SQLite3 $db, $in) {
             $name = preg_replace('~^https?://~', '', $name);
             $name = explode('/', $name)[0];
             if ($name === '') continue;
+            if (preg_match('/^\d+\.\d+\.\d+\.\d+\/\d+$/', $name)) fail("Not a single IP, CIDR is not accepted: $name");
+            if (isValidIPv4($name)) { $domains[] = $name; continue; }
             if (!preg_match('/^[a-z0-9.-]+\.[a-z]{2,}$/', $name)) fail("Not a domain: $name");
             $domains[] = $name;
         }
@@ -4422,6 +4506,11 @@ function dpiTestDomains(array $domains, array $ifaces, callable $partial) {
     $isp = dpiIspDns();
     $rows = [];
     foreach ($domains as $domain) {
+        // a bare IP has no name to resolve and no DNS to spoof: the check goes straight to the address
+        if (isValidIPv4($domain)) {
+            $rows[$domain] = ['domain' => $domain, 'ip' => $domain, 'dns' => '', 'h3' => false, 'cells' => [], 'level' => 'pending', 'verdict' => 'Checking…'];
+            continue;
+        }
         $ips = is_array($doh[$domain]) ? $doh[$domain] : [];
         if (!$ips) {
             $udp = dpiDnsUdp('8.8.8.8', $domain);
@@ -4457,7 +4546,11 @@ function dpiTestDomains(array $domains, array $ifaces, callable $partial) {
         if ($row['ip'] === '') continue;
         foreach ($ifaces as $key => $iface) {
             foreach ($kinds as $kind => [$port, $scheme, $extra]) {
-                $cmd = array_merge(dpiCurl($iface, limit('dpi_head_timeout')), $extra, ['-I', '-o', '/dev/null', '--resolve', "$domain:$port:{$row['ip']}", "$scheme://$domain/"]);
+                // a bare IP goes by URL: no --resolve and no SNI, the server sees the address only
+                $tail = isValidIPv4($domain)
+                    ? ['-I', '-o', '/dev/null', "$scheme://$domain/"]
+                    : ['-I', '-o', '/dev/null', '--resolve', "$domain:$port:{$row['ip']}", "$scheme://$domain/"];
+                $cmd = array_merge(dpiCurl($iface, limit('dpi_head_timeout')), $extra, $tail);
                 $commands["$domain|$key|$kind"] = $cmd;
             }
         }
@@ -4492,7 +4585,10 @@ function dpiCertDetails(array &$rows, array $ifaces, array $kinds) {
             foreach ($cells as $kind => $cell) {
                 if ($cell['code'] !== 'CERT') continue;
                 [$port, $scheme, $extra] = $kinds[$kind];
-                $commands["$domain|$key|$kind"] = array_merge(dpiCurl($ifaces[$key], limit('dpi_head_timeout')), $extra, ['-k', '-I', '-o', '/dev/null', '--resolve', "$domain:$port:{$row['ip']}", "$scheme://$domain/"]);
+                $tail = isValidIPv4($domain)
+                    ? ['-k', '-I', '-o', '/dev/null', "$scheme://$domain/"]
+                    : ['-k', '-I', '-o', '/dev/null', '--resolve', "$domain:$port:{$row['ip']}", "$scheme://$domain/"];
+                $commands["$domain|$key|$kind"] = array_merge(dpiCurl($ifaces[$key], limit('dpi_head_timeout')), $extra, $tail);
             }
         }
     }
@@ -4926,6 +5022,10 @@ return [
         return doTestRouteMulti($target, $mark);
     },
     'testRouteCurl'       => 'doTestRouteCurl',
+    'diagPing'            => 'doDiagPing',
+    'diagTrace'           => 'doDiagTrace',
+    'diagTools'           => fn() => ['traceroute' => traceroutePath() !== ''],
+    'installTraceroute'   => 'tracerouteInstall',
     'getDnsInfo'          => 'doGetDnsConfig',
     'getClients'          => 'doGetClients',
     'setClientPolicy'     => 'doSetClientPolicy',

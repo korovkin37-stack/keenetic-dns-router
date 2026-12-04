@@ -2,6 +2,12 @@
 
 **English** · [Русский](CHANGELOG.ru.md)
 
+## 5.49.0
+- Diagnostics: a new "Ping / Traceroute" card. Both tools take an IP or a domain and run straight on the router through the interface you choose - the same interfaces the rest of the panel knows, with the main route as the default. Ping reports the loss and the average; traceroute draws the hops. The packets are bound to the interface, so a policy mark is not possible here - the card says so in its tooltip. A domain resolves through the panel's resolver first, so the check goes to the same address the panel routes.
+- Diagnostics / traceroute: traceroute is an Entware package, not part of busybox, so it gets its own System check ("traceroute (Diagnostics)", optional, with the opkg command). The failed check has an "Install traceroute" button, and so has the card itself when the tool is missing: pressing it runs opkg install and refreshes the check.
+- Diagnostics / DPI check: bare IPs are checked now, not only domains. They are accepted both in the custom list (a CIDR is refused with a clear message) and in "My targets": a target that is a single IP takes part, networks stay out. An IP row skips the DNS part (there is no name to resolve and nothing to spoof), the HTTP/TLS requests go straight to the address without SNI, and the row is matched to targets by IP - its own target or a network that covers it. The DNS check, the 16-20 KB cut, white SNI and Telegram keep their own host lists and work as before.
+- The counter of the domain source now says "entries": the lists mix domains and IPs.
+
 ## 5.48.2
 - Service / BGP: the bird tunnel list no longer loses GRE tunnels that have no system-name in RCI. The fallback that derived the kernel name from the id only knew Wireguard (Wireguard0 -> nwg0); it now also handles Gre (Gre0 -> gre0), so a GRE tunnel without a system-name takes part in the bird hook like any other tunnel.
 - Service / ndm hooks: the popup of the per-hook "what it refreshes" selector came out light-on-light in the dark themes - the native select popup is painted by the browser and does not inherit the page's colors, so "Everything" was white text on a white panel and the other options looked faded. Options now carry the theme's surface and text colors explicitly (`select option` in style.css, global for every select in the panel).

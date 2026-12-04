@@ -510,7 +510,7 @@ Custom: one per line, for this run only.">i</span></span>
                             <button type="button" data-v="custom">Custom</button>
                         </div>
                         <span class="muted" id="dpiSourceCount"></span>
-                        <textarea id="dpiCustom" rows="3" placeholder="example.com" hidden></textarea>
+                        <textarea id="dpiCustom" rows="3" placeholder="example.com or 1.2.3.4, one per line" hidden></textarea>
                     </div>
                 </div>
                 <div class="dpi-run">
@@ -525,6 +525,23 @@ Custom: one per line, for this run only.">i</span></span>
             <div class="tools-section tools-row">
                 <h3>Test Route <span class="info-tip" tabindex="0" role="img" aria-label="Info" data-tip="Simulate where traffic to an IP, CIDR or domain would actually go, optionally under a specific policy's mark.">i</span></h3>
                 <button class="btn btn-primary btn-small" id="testRouteBtn">Open Test Route</button>
+            </div>
+
+            <div class="tools-section diag-net">
+                <div class="card-head">
+                    <h3>Ping / Traceroute <span class="info-tip" tabindex="0" role="img" aria-label="Info" data-tip="ping and traceroute straight from the router, through the interface you choose. The interface binds the packets; a policy mark is not possible here.">i</span></h3>
+                </div>
+                <div class="dpi-line diag-net-line">
+                    <input type="text" id="diagNetTarget" placeholder="example.com or 1.2.3.4">
+                    <select id="diagNetIface" aria-label="Interface" data-empty="Main route"></select>
+                    <button type="button" class="btn btn-small" id="diagPingBtn">Ping</button>
+                    <button type="button" class="btn btn-small" id="diagTraceBtn">Traceroute</button>
+                </div>
+                <div id="diagTraceMissing" class="diag-trace-missing" hidden>
+                    <span class="muted" id="diagTraceMissingText"></span>
+                    <button type="button" class="btn btn-small btn-primary" id="diagTraceInstallBtn">Install traceroute</button>
+                </div>
+                <pre id="diagNetOut" class="diag-net-out" hidden></pre>
             </div>
         </div>
 

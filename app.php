@@ -1,5 +1,5 @@
 <?php
-const APP_VERSION = '5.48.2';
+const APP_VERSION = '5.49.0';
 // Repacked build of 5.47.0: a small edit in every file so git lists the update.
 const COOKIE_NAME = 'krdns_auth';
 
@@ -1902,6 +1902,12 @@ function systemChecks() {
             $hookOk ? 'bird starts with the tunnel; marked traffic falls through to the BGP table.' : 'Not set up: Tools, section BGP, "BGP routing hook".');
     }
 
+    $trace = traceroutePath();
+    $add('traceroute', 'traceroute (Diagnostics)', $trace !== '', 'optional',
+        $trace !== '' ? 'The route the packets take: the Traceroute button of the Diagnostics tab.'
+                      : 'Not installed: the Diagnostics tab can ping but cannot draw the route.',
+        $trace !== '' ? [] : ['opkg update && opkg install traceroute'], $trace !== '' ? null : 'installTraceroute');
+
     return $items;
 }
 
@@ -1909,6 +1915,12 @@ function systemChecks() {
 function listsCurl() {
     if (is_executable('/opt/bin/curl')) return '/opt/bin/curl';
     return trim((string)shell_exec('command -v curl'));
+}
+
+// traceroute is an Entware package, not part of busybox: '' when it is not installed
+function traceroutePath() {
+    $raw = (string)shell_exec('PATH=/opt/sbin:/opt/bin:/sbin:/usr/sbin:/bin:/usr/bin command -v traceroute 2>/dev/null');
+    return trim($raw);
 }
 
 // The DPI check runs in php-cli, so that is where a module has to load. A module of another version than
@@ -2201,7 +2213,7 @@ function extHandlers() {
 
 // Actions that change data or the routes: refused while a task of the task manager (updating targets and routes) is running.
 const UPDATE_BLOCKS = [
-    'syncPolicies', 'importConfig', 'installHooks', 'installCurl', 'installOpenssl', 'installSockets', 'saveBirdConfig', 'restartBird', 'setHookEnabled', 'saveHook', 'resetHook',
+    'syncPolicies', 'importConfig', 'installHooks', 'installCurl', 'installOpenssl', 'installSockets', 'installTraceroute', 'saveBirdConfig', 'restartBird', 'setHookEnabled', 'saveHook', 'resetHook',
     'clearBirdLog', 'enableBirdLog', 'uploadUpdate', 'applyUpdate', 'rollbackUpdate', 'githubUpdate', 'saveDnsResolver', 'savePanelNet',
     'saveListsSources', 'saveRoutePrefs', 'saveBirdHook', 'saveLimits', 'resetLimits',
 ];

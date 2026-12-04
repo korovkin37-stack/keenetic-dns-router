@@ -2,7 +2,7 @@
 // Пересборка 5.47.0: небольшая правка в каждом файле, чтобы git заметил обновление.
 
 const API = '/app.php';
-const JS_VERSION = '5.48.2'; // must match APP_VERSION: a mismatch means the browser holds stale files
+const JS_VERSION = '5.49.0'; // must match APP_VERSION: a mismatch means the browser holds stale files
 
 
 // ============================================ I18N ============================================
@@ -220,6 +220,9 @@ const NET_ACTION_LABELS = {
     getBirdLog: 'Loading the bird log…',
     getBirdConfig: 'Loading the bird config…',
     getBirdHook: 'Loading the bird hook…',
+    diagPing: 'Pinging…',
+    diagTrace: 'Tracing the route…',
+    diagTools: 'Checking traceroute…',
     getJob: 'Loading the task…',
     getJobHistory: 'Loading the tasks…',
     getJobLog: 'Loading the task log…',
@@ -3652,6 +3655,16 @@ function initBirdWizard() {
 }
 // ============================================ BIRD4 (BGP) ============================================
 
+async function installTraceroute() {
+    try {
+        showLoading('Installing traceroute…');
+        const result = await api({ action: 'installTraceroute' });
+        if (result.success) showToast(t('traceroute installed'), 'success');
+        else showToast(t(result.error || 'opkg could not install traceroute'), 'error', 9000);
+    } finally { hideLoading(); loadDependencyStatus(); }
+}
+window.installTraceroute = installTraceroute;
+
 async function installCurl() {
     try {
         showLoading('Installing curl…');
@@ -3692,6 +3705,7 @@ function renderCheckChips(el, checks) {
         if (c.ok === false && c.action === 'installCurl') action = '<button type="button" class="btn btn-small btn-primary" data-click="installCurl">Install curl</button>';
         if (c.ok === false && c.action === 'installOpenssl') action = '<button type="button" class="btn btn-small btn-primary" data-click="installPhp" data-action="installOpenssl" data-name="OpenSSL">Install</button>';
         if (c.ok === false && c.action === 'installSockets') action = '<button type="button" class="btn btn-small btn-primary" data-click="installPhp" data-action="installSockets" data-name="sockets">Install</button>';
+        if (c.ok === false && c.action === 'installTraceroute') action = '<button type="button" class="btn btn-small btn-primary" data-click="installTraceroute">Install traceroute</button>';
         if (c.ok === false && c.fix && c.fix.length) {
             fixes += `<div class="chk-fix"><span>${escapeHtml(c.label)}</span>` + c.fix.map((cmd, k) => `<div class="check-fix-row"><code>${escapeHtml(cmd)}</code><button type="button" class="btn btn-small" data-copy="${i}:${k}">Copy</button></div>`).join('') + '</div>';
         }
@@ -4565,7 +4579,7 @@ let interfacesData = [];
 let interfaceChoices = [];
 const TUNNEL_TYPES = ['Wireguard', 'OpenVPN', 'IPsec', 'L2TP', 'PPTP', 'SSTP', 'Gre', 'Ipip', 'Eoip'];
 const HIDDEN_TYPES = ['Port', 'WifiMaster', 'AccessPoint', 'WifiStation', 'Bridge'];
-const INTERFACE_SELECTS = ['dnsRouteIface', 'domainBackupInterface', 'listBackupInterface', 'bulkBackupInterface', 'customListInterface', 'bulkInterface', 'domainInterface', 'catalogInterface', 'listInterface', 'panelNetInterface', 'dpiIsp', 'dpiTun'];
+const INTERFACE_SELECTS = ['dnsRouteIface', 'domainBackupInterface', 'listBackupInterface', 'bulkBackupInterface', 'customListInterface', 'bulkInterface', 'domainInterface', 'catalogInterface', 'listInterface', 'panelNetInterface', 'dpiIsp', 'dpiTun', 'diagNetIface'];
 
 // Fills an interface drop-down with the router's interfaces (system names such as nwg0, eth3) and picks the value
 function fillInterfaceSelect(id, value) {
@@ -4987,6 +5001,7 @@ function renderChecks(el, checks) {
         if (c.ok === false && c.action === 'installCurl') action = '<button type="button" class="btn btn-small btn-primary" data-click="installCurl">Install curl</button>';
         if (c.ok === false && c.action === 'installOpenssl') action = '<button type="button" class="btn btn-small btn-primary" data-click="installPhp" data-action="installOpenssl" data-name="OpenSSL">Install</button>';
         if (c.ok === false && c.action === 'installSockets') action = '<button type="button" class="btn btn-small btn-primary" data-click="installPhp" data-action="installSockets" data-name="sockets">Install</button>';
+        if (c.ok === false && c.action === 'installTraceroute') action = '<button type="button" class="btn btn-small btn-primary" data-click="installTraceroute">Install traceroute</button>';
         return `<div class="check-row${c.ok === true ? ' is-ok' : ''}"${c.detail ? ` title="${escapeHtml(c.detail)}"` : ''}>
             <span class="led ${led}"></span>
             <div class="check-text">
@@ -7143,7 +7158,7 @@ function dpiRenderSetup() {
     custom.hidden = dpiParams.source !== 'custom';
     if (document.activeElement !== custom) custom.value = dpiParams.custom;
     const count = { builtin: dpiData ? dpiData.base_count : 0, mine: dpiData ? dpiData.my_targets : 0, custom: dpiParams.custom.split(/[\s,]+/).filter(Boolean).length }[dpiParams.source];
-    document.getElementById('dpiSourceCount').textContent = t('{0} domains', count);
+    document.getElementById('dpiSourceCount').textContent = t('{0} entries', count);
 }
 
 async function loadDpi(id = dpiRunId) {
@@ -7569,6 +7584,77 @@ document.getElementById('dpiStopBtn').addEventListener('click', async () => {
     loadDpi('');
 });
 
+// ---- ping / traceroute straight from the router
+let diagNetBusy = false;
+let diagTraceOk = null; // null: not checked yet
+
+async function diagNetRun(kind) {
+    const target = document.getElementById('diagNetTarget').value.trim();
+    if (!target) { showToast(t('Enter an IP or a domain'), 'error'); return; }
+    if (diagNetBusy) return;
+    if (kind === 'trace' && diagTraceOk === false) { diagTraceMissing(true); return; }
+    diagNetBusy = true;
+    const out = document.getElementById('diagNetOut');
+    out.hidden = false;
+    out.textContent = t('Running…');
+    try {
+        const dev = document.getElementById('diagNetIface').value;
+        const r = await (await apiFetch(API + '?action=' + (kind === 'trace' ? 'diagTrace' : 'diagPing')
+            + '&target=' + encodeURIComponent(target) + '&dev=' + encodeURIComponent(dev))).json();
+        if (!r.success) throw new Error(r.error || 'failed');
+        let head = (r.name !== r.ip ? r.name + ' (' + r.ip + ')' : r.ip) + (r.dev ? ' — ' + r.dev : '');
+        if (kind === 'ping') head += ' — ' + t('{0}% loss', r.loss) + (r.avg !== null ? ', ' + t('avg {0} ms', r.avg) : '');
+        else head += ' — ' + t('{0} hops', r.hops);
+        out.textContent = head + '\n\n' + r.raw;
+    } catch (e) {
+        if (/not installed/i.test(e.message)) {
+            diagTraceOk = false;
+            out.hidden = true;
+            diagTraceMissing(true);
+        } else {
+            out.textContent = t(e.message) !== e.message ? t(e.message) : e.message;
+        }
+    } finally {
+        diagNetBusy = false;
+    }
+}
+
+function diagTraceMissing(show) {
+    const el = document.getElementById('diagTraceMissing');
+    el.hidden = !show;
+    if (show) document.getElementById('diagTraceMissingText').textContent = t('traceroute is not installed: the Traceroute button cannot work. Installing needs opkg (Entware).');
+}
+
+document.getElementById('diagPingBtn').addEventListener('click', () => diagNetRun('ping'));
+document.getElementById('diagTraceBtn').addEventListener('click', () => diagNetRun('trace'));
+document.getElementById('diagNetTarget').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); diagNetRun('ping'); }
+});
+document.getElementById('diagTraceInstallBtn').addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    try {
+        const r = await api({ action: 'installTraceroute' });
+        if (r.success) {
+            diagTraceOk = true;
+            diagTraceMissing(false);
+            showToast(t('traceroute installed'), 'success');
+        } else {
+            showToast(t(r.error || 'opkg could not install traceroute'), 'error', 8000);
+        }
+    } finally {
+        btn.disabled = false;
+    }
+});
+document.getElementById('diagTraceBtn').addEventListener('mouseenter', async () => {
+    if (diagTraceOk !== null) return;
+    try {
+        const r = await (await apiFetch(API + '?action=diagTools')).json();
+        diagTraceOk = !!r.traceroute;
+        if (!diagTraceOk) diagTraceMissing(true);
+    } catch (err) { /* the button will fail on click with the same message */ }
+});
+
 // ---- lists of the DPI check
 let dpiLists = null;
 let dpiListsPane = 'dns';
@@ -7636,6 +7722,7 @@ const CLICK_ACTIONS = {
     ifaceDetail: el => openInterfaceDetail(el.dataset.id),
     installHooks: () => installHooks(),
     installCurl: () => installCurl(),
+    installTraceroute: () => installTraceroute(),
     installPhp: el => installPhpModule(el.dataset.action, el.dataset.name),
 };
 document.addEventListener('click', (e) => {
