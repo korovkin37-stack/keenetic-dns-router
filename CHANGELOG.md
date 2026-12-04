@@ -2,6 +2,10 @@
 
 **English** · [Русский](CHANGELOG.ru.md)
 
+## 5.48.2
+- Service / BGP: the bird tunnel list no longer loses GRE tunnels that have no system-name in RCI. The fallback that derived the kernel name from the id only knew Wireguard (Wireguard0 -> nwg0); it now also handles Gre (Gre0 -> gre0), so a GRE tunnel without a system-name takes part in the bird hook like any other tunnel.
+- Service / ndm hooks: the popup of the per-hook "what it refreshes" selector came out light-on-light in the dark themes - the native select popup is painted by the browser and does not inherit the page's colors, so "Everything" was white text on a white panel and the other options looked faded. Options now carry the theme's surface and text colors explicitly (`select option` in style.css, global for every select in the panel).
+
 ## 5.48.1
 - Service / BGP: every session is now its own chip with a status LED, the neighbor address, its AS and the session state right in the line (Established shows a green LED, any other state an amber one). Previously all sessions rendered as identical "Session Established / Active" cells, and the only way to tell which neighbor was which was the tooltip on the "i" circle; with several sessions that meant hovering every cell one by one. The tooltip still carries the full details, and nothing else in the card changed.
 - Service / ndm hooks: each event hook (firewall rebuilt, interface up) now has a selector of what it refreshes when it fires - everything, only the targets or only the lists. The routes are always applied: that is why the hook fired. The choice is stored per hook (hook_scope_<id> in the settings table), is shown and changed right in the hooks list, and the dispatcher (jobStepsFor) skips the steps the scope excludes. The BGP hook has no selector: it starts/stops bird itself and never queues a panel task.

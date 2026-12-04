@@ -1041,7 +1041,9 @@ function birdTunnels() {
         if (!is_array($i) || !in_array((string)($i['type'] ?? ''), $vpnTypes, true)) continue;
         $realId = (string)($i['id'] ?? $id);
         $system = (string)($i['system-name'] ?? '');
+        // no system-name: derive the kernel name from the id (Wireguard0 -> nwg0, Gre0 -> gre0)
         if ($system === '' && preg_match('/^Wireguard(\d+)$/', $realId, $m)) $system = 'nwg' . $m[1];
+        if ($system === '' && preg_match('/^Gre(\d+)$/', $realId, $m)) $system = 'gre' . $m[1];
         if ($system === '') continue;
         $descr = (string)($i['description'] ?? '');
         $out[] = ['system' => $system, 'name' => $descr !== '' ? "$descr ($realId)" : $realId, 'up' => ($i['connected'] ?? '') === 'yes'];
