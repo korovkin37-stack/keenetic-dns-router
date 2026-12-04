@@ -3981,7 +3981,14 @@ function doSaveDpiLists(SQLite3 $db, $in) {
 function dpiState() {
     $state = jobRead('dpi');
     if (!$state || $state['state'] !== 'running') return $state;
-    $dead = $state['pid'] > 0 ? !is_dir('/proc/' . $state['pid']) : $state['started'] < time() - limit('diag_run_grace');
+    // a pid the kernel has given to another process must not keep the state running forever:
+    // the check process carries "app.php dpi" in its cmdline, a stranger does not
+    if ($state['pid'] > 0) {
+        $cmd = @file_get_contents('/proc/' . $state['pid'] . '/cmdline');
+        $dead = $cmd === false || strpos($cmd, 'app.php') === false;
+    } else {
+        $dead = $state['started'] < time() - limit('diag_run_grace');
+    }
     if ($dead) {
         $state['state'] = 'error';
         $state['error'] = 'The check process stopped unexpectedly';
@@ -4069,7 +4076,8 @@ function dpiEntryCoversIp($entry, $ip) {
     if (!isValidIPv4($ip)) return false;
     if ($entry === $ip) return true;
     [$net, $len] = array_pad(explode('/', $entry, 2), 2, '32');
-    if (!isValidIPv4($net) || !ctype_digit((string)$len) || (int)$len > 32) return false;
+    // no ctype_digit: php-mod-ctype is a separate Entware package the panel does not require
+    if (!isValidIPv4($net) || !preg_match('/^\d+$/', (string)$len) || (int)$len > 32) return false;
     $size = pow(2, 32 - (int)$len);
     $start = ipToFloat($net) - fmod(ipToFloat($net), $size);
     return ipToFloat($ip) >= $start && ipToFloat($ip) < $start + $size;
@@ -4948,7 +4956,11 @@ function dpiRun(SQLite3 $db) {
     ini_set('memory_limit', limit('dpi_memory_mb') . 'M');
     set_time_limit(0);
     $state = jobRead('dpi');
-    if (!$state || $state['state'] !== 'running') return;
+    if (!$state || $state['state'] !== 'running') {
+        // not silent: an empty log from a process that never started is the worst kind of clue
+        fwrite(STDERR, 'The check did not start: the run state is "' . ($state['state'] ?? 'absent') . "\"\n");
+        exit(1);
+    }
     dpiProgress(['pid' => getmypid()]);
     $id = $state['id'];
     register_shutdown_function(function () use ($id) {
@@ -5024,7 +5036,7 @@ return [
     'testRouteCurl'       => 'doTestRouteCurl',
     'diagPing'            => 'doDiagPing',
     'diagTrace'           => 'doDiagTrace',
-    'diagTools'           => fn() => ['traceroute' => traceroutePath() !== ''],
+    'getDiagTools'        => fn() => ['traceroute' => traceroutePath() !== ''],
     'installTraceroute'   => 'tracerouteInstall',
     'getDnsInfo'          => 'doGetDnsConfig',
     'getClients'          => 'doGetClients',

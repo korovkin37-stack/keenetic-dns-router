@@ -2363,7 +2363,7 @@ tbody > .policy-group:first-child td { border-top: 0; }
 .seg { padding: 3px; border-radius: 10px; }
 .seg button { height: 30px; min-height: 30px; border-radius: 7px; }
 input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]):not([type="file"]), select { height: var(--ctl-h); box-sizing: border-box; border-radius: var(--radius); }
-textarea { border-radius: var(--radius); }
+textarea { border-radius: var(--radius); padding: 8px 10px; }
 input[type="checkbox"], input[type="radio"] { width: 16px; height: 16px; margin: 0; flex: 0 0 auto; accent-color: var(--accent); }
 .toolbar { align-items: center; gap: 10px; }
 .bw-check, .check-row, .conn-autorefresh-label, .file-editor-wrap-label { display: inline-flex; align-items: center; gap: 8px; line-height: 1.3; }

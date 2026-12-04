@@ -2,7 +2,7 @@
 // Пересборка 5.47.0: небольшая правка в каждом файле, чтобы git заметил обновление.
 
 const API = '/app.php';
-const JS_VERSION = '5.49.0'; // must match APP_VERSION: a mismatch means the browser holds stale files
+const JS_VERSION = '5.49.1'; // must match APP_VERSION: a mismatch means the browser holds stale files
 
 
 // ============================================ I18N ============================================
@@ -220,9 +220,7 @@ const NET_ACTION_LABELS = {
     getBirdLog: 'Loading the bird log…',
     getBirdConfig: 'Loading the bird config…',
     getBirdHook: 'Loading the bird hook…',
-    diagPing: 'Pinging…',
-    diagTrace: 'Tracing the route…',
-    diagTools: 'Checking traceroute…',
+    getDiagTools: 'Checking traceroute…',
     getJob: 'Loading the task…',
     getJobHistory: 'Loading the tasks…',
     getJobLog: 'Loading the task log…',
@@ -7163,7 +7161,13 @@ function dpiRenderSetup() {
 
 async function loadDpi(id = dpiRunId) {
     const r = await (await apiFetch(API + '?action=getDpi' + (id ? '&id=' + encodeURIComponent(id) : ''))).json();
-    if (r.error) return;
+    if (r.error) {
+        // a single failed poll (a busy database, a hiccup) must not kill the monitoring of a running check
+        const wasRunning = !!(dpiData && dpiData.state && dpiData.state.state === 'running');
+        document.getElementById('dpiStage').textContent = t(r.error);
+        if (wasRunning) dpiPollTimer = setTimeout(() => { if (state.currentTab === 'diag') loadDpi(id); }, 3000);
+        return;
+    }
     dpiData = r;
     if (r.run) dpiRunId = r.run.id;
     // while the check runs the tab of the test in progress opens by itself, once per step
@@ -7189,7 +7193,7 @@ function dpiRenderState() {
     document.getElementById('dpiBar').hidden = !running;
     let stage = '';
     if (running) {
-        const step = s.tests.indexOf(s.step);
+        const step = s.step ? Math.max(s.tests.indexOf(s.step), 0) : 0;
         const part = s.total ? s.done / s.total : 0;
         document.getElementById('dpiBarFill').style.width = Math.round((step + part) / s.tests.length * 100) + '%';
         stage = [t(DPI_TEST_NAMES[s.step]), s.stage ? t(s.stage) : '', s.total ? `${s.done} / ${s.total}` : ''].filter(Boolean).join(' · ');
@@ -7577,6 +7581,10 @@ document.getElementById('dpiStartBtn').addEventListener('click', async () => {
     const r = await api({ action: 'startDpi', ...dpiParams });
     if (r.error) { showToast(t(r.error), 'error', 8000); return; }
     dpiRunId = '';
+    // the first poll can fail or take a couple of seconds: show the run at once
+    dpiData = dpiData || { runs: [], run: null };
+    dpiData.state = { state: 'running', id: 'starting', tests: dpiParams.tests.slice(), step: '', done: 0, total: 0, stage: 'Starting' };
+    dpiRenderState();
     loadDpi('');
 });
 document.getElementById('dpiStopBtn').addEventListener('click', async () => {
@@ -7599,8 +7607,8 @@ async function diagNetRun(kind) {
     out.textContent = t('Running…');
     try {
         const dev = document.getElementById('diagNetIface').value;
-        const r = await (await apiFetch(API + '?action=' + (kind === 'trace' ? 'diagTrace' : 'diagPing')
-            + '&target=' + encodeURIComponent(target) + '&dev=' + encodeURIComponent(dev))).json();
+        // POST: the probes take seconds and run root commands, the same pattern as Test Route
+        const r = await api({ action: kind === 'trace' ? 'diagTrace' : 'diagPing', target, dev });
         if (!r.success) throw new Error(r.error || 'failed');
         let head = (r.name !== r.ip ? r.name + ' (' + r.ip + ')' : r.ip) + (r.dev ? ' — ' + r.dev : '');
         if (kind === 'ping') head += ' — ' + t('{0}% loss', r.loss) + (r.avg !== null ? ', ' + t('avg {0} ms', r.avg) : '');
@@ -7649,7 +7657,7 @@ document.getElementById('diagTraceInstallBtn').addEventListener('click', async (
 document.getElementById('diagTraceBtn').addEventListener('mouseenter', async () => {
     if (diagTraceOk !== null) return;
     try {
-        const r = await (await apiFetch(API + '?action=diagTools')).json();
+        const r = await (await apiFetch(API + '?action=getDiagTools')).json();
         diagTraceOk = !!r.traceroute;
         if (!diagTraceOk) diagTraceMissing(true);
     } catch (err) { /* the button will fail on click with the same message */ }

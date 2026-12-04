@@ -1,5 +1,5 @@
 <?php
-const APP_VERSION = '5.49.0';
+const APP_VERSION = '5.49.1';
 // Repacked build of 5.47.0: a small edit in every file so git lists the update.
 const COOKIE_NAME = 'krdns_auth';
 
@@ -2279,7 +2279,7 @@ function handleRequest() {
         if (in_array($action, UPDATE_BLOCKS, true) && jobIsRunning()) fail('An update is running: wait for it to finish', 409);
 
         // Tests hold a php-fpm worker for seconds: only a few at a time, so the panel keeps answering
-        if (in_array($action, ['testRoute', 'testRouteCurl', 'testDnsResolver'], true)) {
+        if (in_array($action, ['testRoute', 'testRouteCurl', 'testDnsResolver', 'diagPing', 'diagTrace'], true)) {
             $testLock = null;
             foreach (range(1, limit('test_slots')) as $slot) {
                 $h = fopen(tempDir() . '/dns-router-test' . $slot . '.lock', 'c');
